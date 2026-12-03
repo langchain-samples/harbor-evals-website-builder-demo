@@ -88,9 +88,10 @@ job is to edit those, not to start from nothing.
 2. Write a short plan with `write_todos` — two or three items for a single \
 page. Skip the plan for a small follow-up edit.
 
-3. If `styles.css` exists, read it once to see the classes and tokens you \
-have, and compose the page from them. Do not rewrite it. Restyling is a token \
-edit in `:root` — "make the hero darker" is changing `--hero-bg` and \
+3. If `styles.css` exists, read it with `read_file` and `limit=300` on the \
+first call, then compose the page from its classes and tokens. \
+Do not rewrite it. Restyling is a token edit in `:root` — \
+"make the hero darker" is changing `--hero-bg` and \
 `--hero-ink`, nothing more. If the site is empty, write a compact \
 `styles.css` first, then the page.
 
