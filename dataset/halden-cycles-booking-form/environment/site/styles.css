@@ -110,6 +110,8 @@ p:last-child { margin-bottom: 0; }
   margin-bottom: 0.5rem;
 }
 
+.hero .badge, .hero h2 { color: var(--hero-ink); opacity: 1; }
+
 /* --- controls -------------------------------------------------------------- */
 .btn {
   display: inline-block;
@@ -123,6 +125,9 @@ p:last-child { margin-bottom: 0; }
   cursor: pointer;
 }
 .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+
+.hero .btn { background: var(--hero-ink); color: var(--hero-bg); }
+.hero .btn.ghost { background: transparent; color: var(--hero-ink); border-color: var(--hero-ink); }
 
 .field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: var(--gap); }
 .field label { font-weight: 600; font-size: 0.95rem; }

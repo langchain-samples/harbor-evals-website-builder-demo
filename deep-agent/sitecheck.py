@@ -46,6 +46,8 @@ class _Page(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.stack: list[str] = []
+        self._elements: list[tuple[str, bool]] = []
+        self.hero_elements: set[str] = set()
         self.unclosed: list[str] = []
         self.stray_close: list[str] = []
         self.has_doctype = False
@@ -72,6 +74,17 @@ class _Page(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs_list: list) -> None:
         attrs = {k.lower(): (v or "") for k, v in attrs_list}
+        classes = attrs.get("class", "").split()
+        in_hero = bool(self._elements and self._elements[-1][1])
+        if in_hero:
+            if "badge" in classes:
+                self.hero_elements.add(".badge")
+            if tag == "h2":
+                self.hero_elements.add("h2")
+            if "btn" in classes:
+                self.hero_elements.add(".btn.ghost" if "ghost" in classes else ".btn")
+        if tag not in _VOID:
+            self._elements.append((tag, in_hero or "hero" in classes))
         if tag in _MUST_CLOSE:
             self.stack.append(tag)
         if "style" in attrs and attrs["style"].strip():
@@ -114,10 +127,16 @@ class _Page(HTMLParser):
 
     def handle_startendtag(self, tag: str, attrs: list) -> None:
         self.handle_starttag(tag, attrs)
+        if tag not in _VOID:
+            self._elements.pop()
         if self.stack and self.stack[-1] == tag:
             self.stack.pop()
 
     def handle_endtag(self, tag: str) -> None:
+        for index in range(len(self._elements) - 1, -1, -1):
+            if self._elements[index][0] == tag:
+                del self._elements[index:]
+                break
         if tag == "title":
             self._in_title = False
         if self._heading == tag:
@@ -168,6 +187,105 @@ def _resolve(site: Path, page: Path, url: str) -> Path:
     if resolved.is_dir():
         resolved = resolved / "index.html"
     return resolved
+
+
+def _scaffold_rules(stylesheets: list[Path]) -> dict[str, dict[str, str]]:
+    """Read unconditional scaffold rules in stylesheet order."""
+    rules: dict[str, dict[str, str]] = {}
+    for stylesheet in stylesheets:
+        css = re.sub(r"/\*.*?\*/", "", stylesheet.read_text(encoding="utf-8", errors="replace"), flags=re.S)
+        depth = start = 0
+        for match in re.finditer(r"[{}]", css):
+            if match[0] == "{":
+                if depth == 0:
+                    selectors = css[start:match.start()].strip()
+                    body = match.end()
+                depth += 1
+            elif depth:
+                depth -= 1
+                if depth == 0:
+                    start = match.end()
+                    if selectors.startswith("@"):
+                        continue
+                    declarations = {}
+                    for part in css[body:match.start()].split(";"):
+                        name, separator, value = part.partition(":")
+                        if not separator:
+                            continue
+                        name, value = name.strip(), value.strip()
+                        if name == "background":
+                            name = "background-color"
+                        elif name == "border":
+                            name = "border-color"
+                            match_border = re.fullmatch(r"1px\s+solid\s+(.+)", value)
+                            value = match_border[1] if match_border else ""
+                        declarations[name] = value
+                    for selector in selectors.split(","):
+                        rules.setdefault(" ".join(selector.split()), {}).update(declarations)
+    return rules
+
+
+def _token_value(value: str, tokens: dict[str, str]) -> str:
+    seen = set()
+    while match := re.fullmatch(r"var\(\s*(--[\w-]+)\s*\)", value):
+        token = match[1]
+        if token in seen:
+            return ""
+        seen.add(token)
+        value = tokens.get(token, "")
+    return value.lower()
+
+
+def _luminance(color: str) -> float | None:
+    if not re.fullmatch(r"#(?:[0-9a-f]{3}|[0-9a-f]{6})", color):
+        return None
+    digits = color[1:]
+    if len(digits) == 3:
+        digits = "".join(digit * 2 for digit in digits)
+    channels = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+
+def _hero_contrast(stylesheets: list[Path], elements: set[str]) -> list[str]:
+    rules = _scaffold_rules(stylesheets)
+    tokens = rules.get(":root", {})
+    hero = rules.get(".hero", {})
+    if not {"--hero-bg", "--hero-ink"} <= tokens.keys() or not hero:
+        return []
+    hero_bg = _token_value(hero.get("background-color", ""), tokens)
+    hero_ink = _token_value(hero.get("color", ""), tokens)
+    if _luminance(hero_bg) is None:
+        return []
+    failures = []
+    for element in sorted(elements):
+        selectors = [element, f".hero {element}"]
+        if element == ".btn.ghost":
+            selectors = [".btn", element, ".hero .btn", f".hero {element}"]
+        style: dict[str, str] = {}
+        for selector in selectors:
+            style.update(rules.get(selector, {}))
+        if style.get("opacity", "1") != "1":
+            continue
+        color = _token_value(style.get("color", "inherit"), tokens)
+        if color == "inherit":
+            color = hero_ink
+        fill = _token_value(style.get("background-color", "transparent"), tokens)
+        checks = [("text", color, hero_bg if fill == "transparent" else fill, 3.0 if element == "h2" else 4.5)]
+        if element.startswith(".btn"):
+            boundary = fill
+            if fill == "transparent":
+                boundary = _token_value(style.get("border-color", ""), tokens)
+            checks.append(("boundary", boundary, hero_bg, 3.0))
+        for label, foreground, background, minimum in checks:
+            light = _luminance(foreground)
+            dark = _luminance(background)
+            if light is None or dark is None:
+                continue
+            ratio = (max(light, dark) + 0.05) / (min(light, dark) + 0.05)
+            if ratio < minimum:
+                failures.append(f"hero {element} {label} contrast is {ratio:.2f}:1 (minimum {minimum:g}:1)")
+    return failures
 
 
 def check_site(root: str | Path) -> dict:
@@ -225,11 +343,16 @@ def check_site(root: str | Path) -> dict:
             if not target.is_file():
                 errors.append(f"{rel}: broken link -> {href}")
 
+        local_stylesheets = []
         for href in parser.stylesheets:
             if _is_external(href):
                 errors.append(f"{rel}: external stylesheet {href} (site must be self-contained)")
             elif not _resolve(site, page, href).is_file():
                 errors.append(f"{rel}: stylesheet not found -> {href}")
+            else:
+                local_stylesheets.append(_resolve(site, page, href))
+        if parser.hero_elements and not (parser.style_blocks or parser.inline_styles):
+            errors.extend(f"{rel}: {failure}" for failure in _hero_contrast(local_stylesheets, parser.hero_elements))
 
         for src in parser.scripts:
             if _is_external(src):
