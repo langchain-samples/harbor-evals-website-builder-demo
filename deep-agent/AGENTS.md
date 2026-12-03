@@ -62,6 +62,9 @@ Write real copy for the business in front of you. Never `Lorem ipsum`, never
 `[Your Business Name]`, never a `TODO` in shipped markup. If the brief leaves
 a detail out, choose something plausible and move on.
 
+For copyright copy, use the current year supplied by the system prompt.
+If no current year is supplied, omit the year.
+
 Two or three sentences per section. Enough to read as finished, not enough to
 need scrolling.
 

@@ -26,6 +26,7 @@ the whole point of the demo.
 from __future__ import annotations
 
 import os
+from datetime import date
 from pathlib import Path
 
 from deepagents import create_deep_agent
@@ -220,8 +221,13 @@ def build_graph(
     root.mkdir(parents=True, exist_ok=True)
 
     policy = _load_policy()
-    system_prompt = f"{BUILDER_PROMPT}\n\n---\n\n{policy}" if policy else BUILDER_PROMPT
-    subagent_policy = f"\n\n---\n\n{policy}" if policy else ""
+    current_date = date.today().isoformat()
+    subagent_policy = (
+        f"\n\nCurrent date: {current_date}. Use its year in copyright copy."
+    )
+    if policy:
+        subagent_policy += f"\n\n---\n\n{policy}"
+    system_prompt = BUILDER_PROMPT + subagent_policy
 
     # virtual_mode=True confines the agent to this directory: `..`, `~`, and
     # absolute paths outside root are rejected. Without it, a site-building
