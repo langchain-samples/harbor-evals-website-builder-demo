@@ -74,7 +74,7 @@ class _Page(HTMLParser):
         attrs = {k.lower(): (v or "") for k, v in attrs_list}
         if tag in _MUST_CLOSE:
             self.stack.append(tag)
-        if "style" in attrs and attrs["style"].strip():
+        if "style" in attrs:
             self.inline_styles += 1
 
         if tag == "html":
@@ -237,10 +237,10 @@ def check_site(root: str | Path) -> dict:
             elif not _resolve(site, page, src).is_file():
                 errors.append(f"{rel}: script not found -> {src}")
 
-        if not parser.stylesheets and parser.style_blocks:
-            warnings.append(f"{rel}: styles are inline in a <style> block, not a linked stylesheet")
+        if parser.style_blocks:
+            errors.append(f"{rel}: {parser.style_blocks} <style> block(s). Move the CSS into styles.css.")
         if parser.inline_styles:
-            warnings.append(f"{rel}: {parser.inline_styles} inline style attribute(s)")
+            errors.append(f"{rel}: {parser.inline_styles} inline style attribute(s). Move the CSS into styles.css and apply it with classes.")
         if parser.text_len < 120:
             warnings.append(f"{rel}: very little text content ({parser.text_len} chars)")
 

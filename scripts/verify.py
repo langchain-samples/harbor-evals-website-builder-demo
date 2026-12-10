@@ -20,6 +20,35 @@ SOLVE = ROOT / "dataset" / "halden-cycles-booking-form" / "solution" / "solve.sh
 REWARD = re.compile(r"^REWARD\s+([\d.]+)", re.M)
 
 
+def check_styles() -> list[str]:
+    cases = [
+        ("", "", None),
+        (' style="color: red"', "", "inline style attribute"),
+        (' style=""', "", "inline style attribute"),
+        (" style", "", "inline style attribute"),
+        ("", "<style>h1 { color: red; }</style>", "<style> block"),
+    ]
+    problems = []
+    with tempfile.TemporaryDirectory() as directory:
+        site = Path(directory)
+        shutil.copyfile(ROOT / "scaffold" / "styles.css", site / "styles.css")
+        scaffold = (ROOT / "scaffold" / "index.html").read_text()
+        for attribute, block, violation in cases:
+            html = scaffold.replace("<h1>", f"<h1{attribute}>").replace("</head>", f"{block}</head>")
+            (site / "index.html").write_text(html)
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "deep-agent" / "sitecheck.py"), str(site)],
+                capture_output=True, text=True,
+            )
+            if violation is None:
+                passed = result.returncode == 0 and "No errors." in result.stdout
+            else:
+                passed = result.returncode == 1 and "ERROR(S)" in result.stdout and violation in result.stdout
+            if not passed:
+                problems.append(f"unexpected site check result for {attribute or block or 'linked stylesheet'}: {result.stdout}{result.stderr}")
+    return problems
+
+
 def score(site: Path, label: str) -> float | None:
     rewards = Path(tempfile.mkdtemp())
     print(f"\n{'=' * 66}\n  {label}\n{'=' * 66}", flush=True)
@@ -34,7 +63,7 @@ def score(site: Path, label: str) -> float | None:
 
 
 def main() -> int:
-    problems = []
+    problems = check_styles()
 
     bad = ROOT / "demo-pages" / "halden-cycles-scored"
     if bad.is_dir():
