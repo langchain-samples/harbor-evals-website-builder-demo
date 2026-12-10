@@ -75,6 +75,13 @@ def _load_policy() -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
+TODO_PROMPT = """\
+Use `write_todos` once per model response at most. Pair every todo call with \
+a tool call that advances the build in the same response. Batch status \
+changes when you next do build work. When the final site check is done and \
+no more build work is needed, reply to the user directly.
+"""
+
 BUILDER_PROMPT = """\
 You build small static websites — plain HTML and CSS, no framework, no build \
 step — from a short brief in chat.
@@ -85,8 +92,9 @@ How to work:
 `styles.css` carrying design tokens and layout classes. When it does, your \
 job is to edit those, not to start from nothing.
 
-2. Write a short plan with `write_todos` — two or three items for a single \
-page. Skip the plan for a small follow-up edit.
+2. Start one visible plan with `write_todos` alongside the first build tool \
+call after `ls`. Use at most three items for a single page. Skip the plan \
+for a small follow-up edit.
 
 3. If `styles.css` exists, read it once to see the classes and tokens you \
 have, and compose the page from them. Do not rewrite it. Restyling is a token \
@@ -236,7 +244,12 @@ def build_graph(
         # `write_todos` is not in deepagents' default stack as of 0.7.x, and
         # the plan is half the point here: a multi-page build is a handful of
         # ordered tasks, and the UI renders the todo list as it changes.
-        middleware=[TodoListMiddleware()],
+        middleware=[
+            TodoListMiddleware(
+                system_prompt=TODO_PROMPT,
+                tool_description="Create or replace the visible build plan alongside a build tool call.",
+            ),
+        ],
         subagents=[
             {
                 "name": "page-builder",

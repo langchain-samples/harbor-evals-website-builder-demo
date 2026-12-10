@@ -67,7 +67,7 @@ and has four things worth knowing about:
 
 | piece | what it does |
 | --- | --- |
-| a planner | writes a todo list before touching any files, so multi-page briefs get real structure |
+| a planner | streams a todo list alongside build work, so multi-page briefs get real structure |
 | a filesystem backend | reads and writes the site directory directly, which is what makes follow-up turns edits rather than rebuilds |
 | two subagents | `page-builder` composes one page at a time, `site-reviewer` reads the finished site cold and reports problems |
 | `check_site` | a structural linter the agent calls on its own output before claiming it is done |
@@ -121,11 +121,9 @@ make ui
 ```
 
 Open http://localhost:8000 and type *"A landing page for Rye & Co, a sourdough
-bakery in Portland."* A cold build takes roughly 65 seconds and five tool
-calls. Watch the order of operations in the chat pane, because that ordering is
-the deep agent behaviour: it plans first, reads `styles.css` before writing
-anything so it composes from existing design tokens instead of inventing a
-palette, writes the page, then calls `check_site` on itself.
+bakery in Portland."* Watch the order of operations in the chat pane. The
+builder shows its plan alongside the stylesheet read, composes the page from
+the existing design tokens, then calls `check_site`.
 
 <img width="1720" height="968" alt="image" src="https://github.com/user-attachments/assets/d8a0dd5a-1aa5-4a47-b4ef-974cd22100e6" />
 

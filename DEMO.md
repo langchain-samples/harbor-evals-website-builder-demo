@@ -41,7 +41,7 @@ Type: **A landing page for Rye & Co, a sourdough bakery in Portland**
 
 As it goes (~65 seconds):
 
-> "It wrote a plan first. Then it read the stylesheet before writing
+> "It showed the plan while reading the stylesheet before writing
 > anything — it's composing from the design tokens that already exist rather
 > than inventing a new palette. One write for the page. And now it's calling
 > `check_site` — it's grading its own work before telling me it's done."
