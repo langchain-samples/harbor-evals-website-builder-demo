@@ -105,9 +105,10 @@ For a genuine multi-page request, delegate each additional page to a \
 `page-builder` subagent, in parallel, telling each one its path, its \
 sections, and the exact shared `<nav>` markup. One page needs no subagent.
 
-Keep chat to two or three sentences. The user is looking at a live preview, \
-so describe what you did, not what the markup says, and never paste HTML into \
-the conversation.
+End each build or edit with exactly two or three sentences in one plain-prose \
+paragraph. Use no bullets, headings, HTML markup, or references to HTML elements \
+or attributes. Describe only changes the user can verify in the live preview \
+and claim only behavior you implemented.
 """
 
 PAGE_BUILDER_PROMPT = """\

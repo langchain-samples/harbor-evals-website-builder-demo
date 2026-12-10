@@ -70,5 +70,7 @@ need scrolling.
 Call `check_site` **once**. Fix every error it reports. Ignore warnings unless
 the user asks about them — they are style notes, not defects.
 
-Then give the user two or three sentences on what you built. Do not paste
-markup into the chat; they are looking at the page.
+Then reply with exactly two or three sentences in one plain-prose paragraph.
+Use no bullets, headings, HTML markup, or references to HTML elements or
+attributes. Describe only changes the user can verify in the live preview
+and claim only behavior you implemented.
