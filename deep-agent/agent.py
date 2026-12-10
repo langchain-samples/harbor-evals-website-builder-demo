@@ -34,7 +34,6 @@ from dotenv import load_dotenv
 from langchain.agents.middleware import TodoListMiddleware
 from langchain.chat_models import init_chat_model
 from langchain_core.tools import tool
-
 from sitecheck import check_site as run_check
 
 PROJECT_DIR = Path(__file__).parent
@@ -182,7 +181,7 @@ def _make_check_tool(site_dir: Path):
 
         Checks doctype, lang, title, viewport, one h1, alt text on images,
         internal links and stylesheet references that actually resolve, no
-        external CDN references, and balanced CSS braces.
+        external CDN references, form submission wiring, and balanced CSS braces.
 
         Returns the errors that must be fixed. Call this once, when you think
         the site is finished.

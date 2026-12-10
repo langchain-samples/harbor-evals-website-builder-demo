@@ -153,7 +153,7 @@ recorded metric:
 
 | evaluator | kind | what it asks |
 | --- | --- | --- |
-| `no_structural_errors` | code | doctype, `lang`, title, viewport, exactly one `h1`, alt text on images, internal links and stylesheet references that resolve |
+| `no_structural_errors` | code | doctype, `lang`, title, viewport, exactly one `h1`, alt text on images, internal links and stylesheet references that resolve, form submission wiring |
 | `brief_coverage` | code | did the page actually contain what the brief asked for |
 | `design_quality` | LLM judge | is this a well-composed, credible-looking page |
 | `follows_house_rules` | LLM judge | does it comply with the rules in `AGENTS.md` |
@@ -182,16 +182,15 @@ Results land in LangSmith as the `site-builder-briefs` experiment.
 <!-- SCREENSHOT: the judge's reasoning expanded on the halden-cycles-booking-form row -->
 
 
-On the `halden-cycles-booking-form` brief, the code evaluators return **1.00
-for structure and 1.00 for coverage.** Every requirement in the brief is
-present and the markup is sound. Nothing here is a lucky pass or a rigged
-rubric, and that matters for what comes next.
+In the recorded `halden-cycles-booking-form` run, the code evaluators returned
+**1.00 for structure and 1.00 for coverage.** That run predates the form
+submission checks in the structural linter.
 
 ---
 
 ## What the traditional eval misses
 
-Here is the page the evaluation just scored. Serve it and click through it
+Here is the page from the recorded evaluation. Serve it and click through it
 yourself:
 
 ```bash
@@ -209,9 +208,7 @@ Scroll to the booking form and read its source:
 ```
 
 Labels tied to inputs, `type="email"`, `required` on the fields that matter,
-autocomplete hints. This is the markup you would want. Nobody blocks it in
-review, and every source-reading check in the previous section passes it,
-correctly.
+and autocomplete hints all passed the original structural checks.
 
 Now submit it with every field empty.
 
@@ -233,16 +230,10 @@ POST, so the customer sees a server error instead of the bike shop's site. If
 this were live, someone would believe they had booked a repair and the shop
 would never hear from them.
 
-Neither failure is visible to any check that reads the source. The first is a
-*combination* of two attributes that are individually correct. The second is
-**an event that did not happen**, and absence of an event is not something a
-document contains. Reading the trace does not help either, because
-`write_file` genuinely did succeed and the trace says so accurately.
-
-So the transition is not "the traditional eval was bad." The traditional eval
-was right about everything it examined. The question is what check would have
-caught this, and the answer is the one that fills in the form and clicks the
-button.
+The structural linter now flags the placeholder action and the disabled
+validation on this page. The browser verifier also exercises submission to
+see whether valid input produces a request or feedback and invalid input is
+rejected.
 
 ---
 

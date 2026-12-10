@@ -60,6 +60,12 @@ class _Page(HTMLParser):
         self.links: list[str] = []
         self.stylesheets: list[str] = []
         self.scripts: list[str] = []
+        self.inline_scripts: list[str] = []
+        self.local_script_refs: list[str] = []
+        self._in_script = False
+        self.forms: list[dict] = []
+        self.controls: list[tuple[str, dict, dict | None]] = []
+        self._form: dict | None = None
         self.style_blocks = 0
         self.inline_styles = 0
         self.form_fields: list[dict] = []
@@ -98,9 +104,21 @@ class _Page(HTMLParser):
             if "stylesheet" in rel:
                 self.stylesheets.append(attrs.get("href", ""))
         elif tag == "script":
+            executable = attrs.get("type", "").strip().lower() in {
+                "", "module", "text/javascript", "application/javascript",
+            }
             if attrs.get("src"):
                 self.scripts.append(attrs["src"])
-        elif tag in {"input", "textarea", "select"}:
+                if executable:
+                    self.local_script_refs.append(attrs["src"])
+            elif executable and "src" not in attrs:
+                self._in_script = True
+        elif tag == "form":
+            self.forms.append(attrs)
+            self._form = attrs
+        if tag in {"input", "textarea", "select", "button"}:
+            self.controls.append((tag, attrs, self._form))
+        if tag in {"input", "textarea", "select"}:
             self.form_fields.append({
                 "tag": tag,
                 "type": attrs.get("type", "text").lower(),
@@ -118,6 +136,10 @@ class _Page(HTMLParser):
             self.stack.pop()
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self._in_script = False
+        if tag == "form":
+            self._form = None
         if tag == "title":
             self._in_title = False
         if self._heading == tag:
@@ -138,6 +160,8 @@ class _Page(HTMLParser):
             self.stray_close.append(tag)
 
     def handle_data(self, data: str) -> None:
+        if self._in_script:
+            self.inline_scripts.append(data)
         if self._in_title:
             self.title += data
         if self._heading is not None:
@@ -168,6 +192,123 @@ def _resolve(site: Path, page: Path, url: str) -> Path:
     if resolved.is_dir():
         resolved = resolved / "index.html"
     return resolved
+
+
+_JS_STRING = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)"""
+_JS_TOKEN = re.compile(rf"{_JS_STRING}|//[^\n]*|/\*[\s\S]*?\*/|[{{}}]")
+_IDENTIFIER = r"[A-Za-z_$][\w$]*"
+_CALLBACK = rf"(?:function\s*(?:{_IDENTIFIER}\s*)?\(([^)]*)\)|\(([^)]*)\)\s*=>|({_IDENTIFIER})\s*=>)\s*\{{"
+
+
+def _script_body(script: str, start: int) -> str:
+    depth = 1
+    for token in _JS_TOKEN.finditer(script, start):
+        if token[0] == "{":
+            depth += 1
+        elif token[0] == "}":
+            depth -= 1
+            if not depth:
+                return script[start:token.start()]
+    return ""
+
+
+def _submit_handlers(form: dict, scripts: list[str], only_form: bool):
+    inline = form.get("onsubmit", "").strip()
+    if inline:
+        yield inline, r"this|event\.(?:currentTarget|target)", "event", True
+
+    selectors = [r"""document\.querySelector\(\s*['"]form['"]\s*\)"""] if only_form else []
+    for lookup in ("getElementById", "querySelector"):
+        if value := form.get("id"):
+            selector = re.escape(("#" if lookup == "querySelector" else "") + value)
+            selectors.append(rf"""document\.{lookup}\(\s*['"]{selector}['"]\s*\)""")
+    if not selectors:
+        return
+    selector = "(?:" + "|".join(selectors) + ")"
+    for script in scripts:
+        aliases = re.findall(rf"\b(?:const|let|var)\s+({_IDENTIFIER})\s*=\s*{selector}", script)
+        receivers = "|".join([selector, *map(re.escape, aliases)])
+        binding = rf"""(?<![\w$.])(?:{receivers})\s*\.\s*(?:addEventListener\(\s*['"]submit['"]\s*,|onsubmit\s*=)\s*"""
+        for match in re.finditer(rf"{_JS_STRING}|{binding}", script):
+            if match[0][0] in "\"'`":
+                continue
+            callback = re.match(rf"(?:async\s+)?{_CALLBACK}", script[match.end():])
+            assigned = match[0].rstrip().endswith("=")
+            if callback:
+                body = _script_body(script, match.end() + callback.end())
+            else:
+                name = re.match(rf"({_IDENTIFIER})\s*(?=[,;)])", script[match.end():])
+                if not name:
+                    continue
+                callback = re.search(rf"\bfunction\s+{re.escape(name[1])}\s*\(([^)]*)\)\s*\{{", script)
+                if not callback:
+                    continue
+                body = _script_body(script, callback.end())
+            params = next((group for group in callback.groups() if group is not None), "")
+            event = re.escape(params.split(",")[0].strip())
+            target = rf"this|{receivers}"
+            if event:
+                target += rf"|{event}\.(?:currentTarget|target)"
+            if body.strip():
+                yield body, target, event, assigned
+
+
+def _guards_validity(body: str, target: str, event: str, return_cancels: bool) -> bool:
+    guard = re.search(
+        rf"\bif\s*\(\s*!\s*(?:{target})\s*\.\s*(?:checkValidity|reportValidity)\(\s*\)\s*\)"
+        r"\s*(\{[^{}]*\}|return\b[^;\n}]*)",
+        body,
+    )
+    if not guard or not re.search(r"\breturn\b", guard[1]):
+        return False
+    return bool(
+        (return_cancels and re.search(r"\breturn\s+false\b", guard[1]))
+        or (event and re.search(rf"\b{event}\s*\.\s*preventDefault\(\s*\)", body[:guard.start()] + guard[1]))
+    )
+
+
+def _usable_action(action: str) -> bool:
+    try:
+        url = urlparse(action)
+    except ValueError:
+        return False
+    if url.scheme or action.startswith("//"):
+        return url.scheme in {"", "http", "https"} and bool(url.hostname)
+    return bool(url.path)
+
+
+def _form_errors(parser: _Page, scripts: list[str]):
+    constrained = set()
+    bypassed = set()
+    forms_by_id = {form["id"]: form for form in parser.forms if form.get("id")}
+    for tag, attrs, parent in parser.controls:
+        form = forms_by_id.get(attrs["form"]) if "form" in attrs else parent
+        if form is None or "disabled" in attrs:
+            continue
+        kind = attrs.get("type", "").lower()
+        if "formnovalidate" in attrs and (
+            (tag == "button" and kind not in {"button", "reset"})
+            or (tag == "input" and kind in {"submit", "image"})
+        ):
+            bypassed.add(id(form))
+        if tag == "button" or (tag == "input" and kind in {"hidden", "button", "reset", "submit", "image"}):
+            continue
+        if kind in {"email", "url", "number", "date", "datetime-local", "month", "time", "week"} or (
+            attrs.keys() & {"required", "pattern", "min", "max", "step", "minlength", "maxlength"}
+        ):
+            constrained.add(id(form))
+
+    for index, form in enumerate(parser.forms, 1):
+        label = f"form #{form['id']}" if form.get("id") else f"form {index}"
+        action = form.get("action", "").strip()
+        handlers = list(_submit_handlers(form, scripts, len(parser.forms) == 1))
+        if action.startswith("#"):
+            yield f"{label}: placeholder action {action!r}"
+        elif not handlers and not _usable_action(action):
+            yield f"{label}: provide a submission endpoint or a submit handler"
+        if id(form) in constrained and ("novalidate" in form or id(form) in bypassed):
+            if not any(_guards_validity(*handler) for handler in handlers):
+                yield f"{label}: enable native validation or reject invalid submissions in its submit handler"
 
 
 def check_site(root: str | Path) -> dict:
@@ -236,6 +377,22 @@ def check_site(root: str | Path) -> dict:
                 errors.append(f"{rel}: external script {src} (site must be self-contained)")
             elif not _resolve(site, page, src).is_file():
                 errors.append(f"{rel}: script not found -> {src}")
+
+        scripts = list(parser.inline_scripts)
+        for src in parser.local_script_refs:
+            if _is_offsite_ref(src):
+                continue
+            target = _resolve(site, page, src)
+            if target.is_relative_to(site) and target.is_file():
+                try:
+                    scripts.append(target.read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    errors.append(f"{rel}: cannot read script -> {src}")
+        scripts = [
+            _JS_TOKEN.sub(lambda match: " " if match[0].startswith("/") else match[0], script)
+            for script in scripts
+        ]
+        errors.extend(f"{rel}: {error}" for error in _form_errors(parser, scripts))
 
         if not parser.stylesheets and parser.style_blocks:
             warnings.append(f"{rel}: styles are inline in a <style> block, not a linked stylesheet")
