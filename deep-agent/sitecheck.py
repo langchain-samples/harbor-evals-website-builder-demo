@@ -58,6 +58,7 @@ class _Page(HTMLParser):
         self._heading_text = ""
         self.images: list[dict] = []
         self.links: list[str] = []
+        self.ids: set[str] = set()
         self.stylesheets: list[str] = []
         self.scripts: list[str] = []
         self.style_blocks = 0
@@ -72,6 +73,8 @@ class _Page(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs_list: list) -> None:
         attrs = {k.lower(): (v or "") for k, v in attrs_list}
+        if attrs.get("id"):
+            self.ids.add(attrs["id"])
         if tag in _MUST_CLOSE:
             self.stack.append(tag)
         if "style" in attrs and attrs["style"].strip():
@@ -155,7 +158,7 @@ def _is_external(url: str) -> bool:
 
 def _is_offsite_ref(url: str) -> bool:
     """A link we should not try to resolve on disk."""
-    return _is_external(url) or urlparse(url).scheme in {"mailto", "tel", "data"} or url.startswith("#") or not url.strip()
+    return _is_external(url) or urlparse(url).scheme in {"mailto", "tel", "data"} or not url.strip()
 
 
 def _resolve(site: Path, page: Path, url: str) -> Path:
@@ -222,7 +225,11 @@ def check_site(root: str | Path) -> dict:
             if _is_offsite_ref(href):
                 continue
             target = _resolve(site, page, href)
-            if not target.is_file():
+            if not target.is_file() or (
+                target == page
+                and "#" in href
+                and unquote(urlparse(href).fragment) not in parser.ids
+            ):
                 errors.append(f"{rel}: broken link -> {href}")
 
         for href in parser.stylesheets:

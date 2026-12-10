@@ -34,6 +34,10 @@ Keep it small. Unless the brief asks for more:
 - No SVG illustrations, no decorative graphics, no icon sets. The type and the
   palette carry the design.
 
+On a one-page site, link navigation items to existing section IDs such as
+`#services`. Use `index.html` for an item whose label identifies the current
+page. Omit items for content you did not build.
+
 Additional pages, when asked, live at the root as `<slug>.html` and share the
 same `<nav>`, with every link resolving to a file that exists.
 
@@ -67,8 +71,10 @@ need scrolling.
 
 ## Definition of done
 
-Call `check_site` **once**. Fix every error it reports. Ignore warnings unless
-the user asks about them — they are style notes, not defects.
+Call `check_site` **once**. Fix every error it reports. For a broken navigation
+link, remove the item or build and link to its intended destination. Point it
+to the homepage only if the homepage provides the content promised by the label.
+Ignore warnings unless the user asks about them.
 
 Then give the user two or three sentences on what you built. Do not paste
 markup into the chat; they are looking at the page.
