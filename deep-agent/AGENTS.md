@@ -49,7 +49,13 @@ loop is slow and almost never improves the page.
 - Exactly one `<h1>`, a non-empty `<title>`.
 - Real landmarks: `<header>`, `<nav>`, `<main>`, `<footer>`.
 - Every `<img>` has meaningful `alt`; decorative images get `alt=""`.
-- Form fields have a `name` and a `<label for>` pointing at their `id`.
+- Form fields have a `name` and a `<label for>` pointing at their `id`. Submit to
+  a working endpoint or attach a submit handler to the form. Omit the action
+  for script-only forms and never use `action="#"`.
+- Keep native validation enabled unless the submit handler enforces the
+  declared constraints. Show confirmation in a `role="status"` element only
+  after validation and successful submission. For client-only demos, describe
+  the result as demo feedback without claiming a booking or signup was received.
 - No inline `style="…"`, no `<style>` blocks. Everything in `styles.css`.
 - Self-contained: no CDN links, no Google Fonts, no remote images.
 - **Relative paths only** — `href="styles.css"`, `href="about.html"`. A
